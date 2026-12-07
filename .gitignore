@@ -1,0 +1,39 @@
+
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Local configuration
+.sf/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+**/.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Build files
+dist/
+build/
+
+# Node dependencies
+node_modules/
+**/node_modules/
+
+# ChromaDB and local databases
+backend/data/
+*.db
+*.sqlite3
+
+# OS files
+.DS_Store
+Thumbs.db

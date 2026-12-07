@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      Roboto, sans-serif;
+  }
+}
+
+.prose-coach h1,
+.prose-coach h2,
+.prose-coach h3 {
+  font-weight: 700;
+  color: #f8fafc;
+  margin-top: 0.9rem;
+  margin-bottom: 0.4rem;
+}
+
+.prose-coach h1 {
+  font-size: 1.15rem;
+}
+
+.prose-coach h2 {
+  font-size: 1.05rem;
+}
+
+.prose-coach h3 {
+  font-size: 0.95rem;
+}
+
+.prose-coach p {
+  margin-bottom: 0.55rem;
+  line-height: 1.6;
+}
+
+.prose-coach ul,
+.prose-coach ol {
+  margin-left: 1.25rem;
+  margin-bottom: 0.6rem;
+}
+
+.prose-coach ul {
+  list-style-type: disc;
+}
+
+.prose-coach ol {
+  list-style-type: decimal;
+}
+
+.prose-coach li {
+  margin-bottom: 0.25rem;
+}
+
+.prose-coach strong {
+  color: #6ee7b7;
+  font-weight: 600;
+}
