@@ -30,10 +30,10 @@ async def readiness_probe(session: AsyncSession = Depends(get_db_session)) -> JS
     except Exception:
         db_status = "unavailable"
 
-    chroma_ok, chunk_count = check_vector_store_health()
-    vector_status = f"ok ({chunk_count} chunks)" if chroma_ok else "unavailable"
+    vector_ok, chunk_count = await check_vector_store_health(session)
+    vector_status = f"ok ({chunk_count} chunks)" if vector_ok else "unavailable"
 
-    overall_ok = db_status == "ok" and chroma_ok
+    overall_ok = db_status == "ok" and vector_ok
     payload = ReadinessResponse(
         status="ready" if overall_ok else "degraded",
         database=db_status,

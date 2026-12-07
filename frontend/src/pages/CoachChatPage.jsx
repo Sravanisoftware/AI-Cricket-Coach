@@ -297,7 +297,7 @@ export default function CoachChatPage() {
               </h3>
               <p className="text-sm text-slate-400">
                 Responses combine your Player Profile & recent Performance Logs with curated cricket
-                coaching manuals retrieved from ChromaDB.
+                coaching manuals retrieved via pgvector RAG.
               </p>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-left">
                 {QUICK_COACHING_PROMPTS.map((item) => (

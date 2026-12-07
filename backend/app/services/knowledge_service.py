@@ -100,7 +100,7 @@ class KnowledgeService:
                 skill_level=doc.skill_level,
                 file_name=doc.file_name,
             )
-            chunk_count = index_document_chunks(chunks, str(doc.id))
+            chunk_count = await index_document_chunks(self.repo.session, chunks, doc.id)
             doc = await self.repo.update_status(doc, status="indexed", chunk_count=chunk_count)
             return doc, False
         except Exception as exc:
@@ -113,14 +113,20 @@ class KnowledgeService:
                 details=str(exc),
             ) from exc
 
-    async def seed_curated_knowledge_base(self, uploaded_by: UUID | None = None) -> tuple[int, int, list[KnowledgeDocument]]:
+    async def seed_curated_knowledge_base(
+        self, uploaded_by: UUID | None = None
+    ) -> tuple[int, int, list[KnowledgeDocument]]:
         """Index all curated documents in backend/knowledge_base if not already indexed."""
         kb_dir = self.settings.knowledge_base_path
         if not kb_dir.exists():
             return 0, 0, []
 
-        chroma_ok, existing_vectors = check_vector_store_health()
-        force_reindex_vectors = chroma_ok and existing_vectors == 0
+        if not self.settings.is_gemini_configured:
+            logger.warning("Skipping knowledge base vector seeding: GEMINI_API_KEY is not configured")
+            return 0, 0, []
+
+        vector_ok, existing_vectors = await check_vector_store_health(self.repo.session)
+        force_reindex_vectors = vector_ok and existing_vectors == 0
 
         indexed = 0
         skipped = 0
@@ -152,7 +158,7 @@ class KnowledgeService:
                     skill_level=doc.skill_level,
                     file_name=doc.file_name,
                 )
-                chunk_count = index_document_chunks(chunks, str(doc.id))
+                chunk_count = await index_document_chunks(self.repo.session, chunks, doc.id)
                 doc = await self.repo.update_status(doc, status="indexed", chunk_count=chunk_count)
                 indexed += 1
             elif was_duplicate:
@@ -167,5 +173,5 @@ class KnowledgeService:
         doc = await self.repo.get_by_id(doc_id)
         if doc is None:
             raise NotFoundException("Knowledge document not found.")
-        delete_document_vectors(str(doc.id))
+        await delete_document_vectors(self.repo.session, doc.id)
         await self.repo.delete(doc)

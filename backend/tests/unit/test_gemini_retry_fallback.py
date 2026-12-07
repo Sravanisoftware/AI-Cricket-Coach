@@ -316,10 +316,13 @@ async def test_chat_service_preserves_sse_streaming_and_citations_on_fallback(
             "score": 0.89,
         }
     ]
+    async def fake_retrieve(*_args, **_kwargs):
+        return ("[Source 1] Batting Guide", citations)
+
     monkeypatch.setattr(
         chat_service_module,
         "retrieve_coaching_context",
-        lambda *_args, **_kwargs: ("[Source 1] Batting Guide", citations),
+        fake_retrieve,
     )
 
     class FakeLLM:
@@ -389,10 +392,13 @@ async def test_mid_stream_503_emits_reset_and_recovers_via_fallback(
             "score": 0.91,
         }
     ]
+    async def fake_retrieve(*_args, **_kwargs):
+        return ("[Source 1] Pace Guide", citations)
+
     monkeypatch.setattr(
         chat_service_module,
         "retrieve_coaching_context",
-        lambda *_args, **_kwargs: ("[Source 1] Pace Guide", citations),
+        fake_retrieve,
     )
 
     class FakeLLM:

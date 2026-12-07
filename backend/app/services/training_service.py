@@ -31,7 +31,8 @@ class TrainingService:
         profile = await self.profile_service.get_or_create_default(user_id)
         summary = await self.performance_service.get_summary(user_id, limit=10)
 
-        retrieved_context, _ = retrieve_coaching_context(
+        retrieved_context, _ = await retrieve_coaching_context(
+            self.repo.session,
             f"cricket training drills for {payload.focus_area} {profile.playing_role}",
             top_k=5,
         )

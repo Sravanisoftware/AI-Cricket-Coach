@@ -102,8 +102,8 @@ class ChatService:
 
         try:
             search_query = await self.engine.contextualize_query(payload.message, history)
-            retrieved_context, citations = retrieve_coaching_context(
-                search_query, category=category
+            retrieved_context, citations = await retrieve_coaching_context(
+                self.repo.session, search_query, category=category
             )
 
             yield _sse_event("sources", {"sources": citations})

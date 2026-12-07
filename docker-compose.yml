@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: cricket_coach_postgres
     restart: unless-stopped
     environment:
@@ -17,23 +17,6 @@ services:
       timeout: 5s
       retries: 10
 
-  chromadb:
-    image: chromadb/chroma:1.5.9
-    container_name: cricket_coach_chromadb
-    restart: unless-stopped
-    environment:
-      IS_PERSISTENT: "TRUE"
-      ANONYMIZED_TELEMETRY: "FALSE"
-    ports:
-      - "${CHROMA_PORT:-8001}:8000"
-    volumes:
-      - chroma_data:/chroma/chroma
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/8000'"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
   backend:
     build:
       context: ./backend
@@ -42,8 +25,6 @@ services:
     restart: unless-stopped
     depends_on:
       postgres:
-        condition: service_healthy
-      chromadb:
         condition: service_healthy
     env_file:
       - path: ./.env
@@ -56,18 +37,14 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://localhost:3000"]}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cricket_user}:${POSTGRES_PASSWORD:-cricket_secure_password}@postgres:5432/${POSTGRES_DB:-cricket_coach}
-      EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:-BAAI/bge-small-en-v1.5}
-      CHROMA_MODE: http
-      CHROMA_HOST: chromadb
-      CHROMA_PORT: 8000
-      CHROMA_COLLECTION_NAME: ${CHROMA_COLLECTION_NAME:-cricket_coaching_kb}
+      EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:-models/gemini-embedding-001}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-768}
       RAG_TOP_K: ${RAG_TOP_K:-5}
-      RAG_SCORE_THRESHOLD: ${RAG_SCORE_THRESHOLD:-0.30}
+      RAG_SCORE_THRESHOLD: ${RAG_SCORE_THRESHOLD:-0.60}
     ports:
       - "8000:8000"
     volumes:
       - ./backend/knowledge_base:/app/knowledge_base:ro
-      - hf_cache:/root/.cache/huggingface
 
   frontend:
     build:
@@ -84,5 +61,3 @@ services:
 
 volumes:
   postgres_data:
-  chroma_data:
-  hf_cache:

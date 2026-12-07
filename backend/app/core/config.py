@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,8 +44,9 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://cricket_user:cricket_secure_password@localhost:5432/cricket_coach"
     )
     DB_ECHO: bool = False
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    DB_POOL_RECYCLE: int = 300
 
     # Google Gemini API
     GEMINI_API_KEY: str = ""
@@ -56,21 +58,62 @@ class Settings(BaseSettings):
     GEMINI_RETRY_BASE_SECONDS: float = 1.0
     GEMINI_RETRY_MAX_SECONDS: float = 4.0
 
-    # Embeddings & ChromaDB
-    EMBEDDING_MODEL_NAME: str = "BAAI/bge-small-en-v1.5"
-    CHROMA_MODE: Literal["persistent", "http"] = "persistent"
-    CHROMA_PERSIST_DIR: str = "./data/chroma"
-    CHROMA_HOST: str = "localhost"
-    CHROMA_PORT: int = 8001
-    CHROMA_COLLECTION_NAME: str = "cricket_coaching_kb"
+    # Gemini Embeddings & pgvector RAG
+    EMBEDDING_MODEL_NAME: str = "models/gemini-embedding-001"
+    EMBEDDING_DIMENSION: int = 768
     RAG_TOP_K: int = 5
-    RAG_SCORE_THRESHOLD: float = 0.30
+    RAG_SCORE_THRESHOLD: float = 0.60
     KNOWLEDGE_BASE_DIR: str = "./knowledge_base"
     MAX_UPLOAD_SIZE_MB: int = 10
 
     # Rate Limiting
     RATE_LIMIT_CHAT: str = "20/minute"
     RATE_LIMIT_AUTH: str = "15/minute"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: object) -> str:
+        """
+        Normalize cloud PostgreSQL URLs (e.g. Neon/Render) to asyncpg format
+        and translate libpq SSL params (sslmode -> ssl) for asyncpg compatibility.
+        """
+        if not isinstance(value, str):
+            return str(value)
+        url = value.strip()
+        if url.startswith("sqlite"):
+            return url
+
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+        parsed = urlparse(url)
+        if not parsed.query:
+            return url
+
+        query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        normalized_pairs: list[tuple[str, str]] = []
+        has_ssl = False
+        for key, val in query_pairs:
+            lower_key = key.lower()
+            if lower_key == "channel_binding":
+                continue
+            if lower_key == "sslmode":
+                has_ssl = True
+                if val.lower() in ("require", "verify-ca", "verify-full"):
+                    normalized_pairs.append(("ssl", "require"))
+                elif val.lower() == "disable":
+                    normalized_pairs.append(("ssl", "disable"))
+                continue
+            if lower_key == "ssl":
+                has_ssl = True
+            normalized_pairs.append((key, val))
+
+        if not has_ssl and "neon.tech" in (parsed.hostname or ""):
+            normalized_pairs.append(("ssl", "require"))
+
+        return urlunparse(parsed._replace(query=urlencode(normalized_pairs)))
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

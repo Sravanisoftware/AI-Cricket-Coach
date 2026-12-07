@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: ai-cricket-coach-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: EMBEDDING_MODEL_NAME
+        value: models/gemini-embedding-001
+      - key: EMBEDDING_DIMENSION
+        value: "768"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.5-flash
+      - key: GEMINI_MAX_RETRIES
+        value: "2"
+      - key: RAG_TOP_K
+        value: "5"
+      - key: RAG_SCORE_THRESHOLD
+        value: "0.60"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

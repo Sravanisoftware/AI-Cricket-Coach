@@ -38,7 +38,7 @@ def setup_logging(log_level: str = "INFO") -> None:
     root_logger.addHandler(handler)
 
     # Quiet noisy third-party loggers while preserving warnings/errors
-    for noisy in ("uvicorn.access", "httpx", "chromadb.telemetry"):
+    for noisy in ("uvicorn.access", "httpx"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 

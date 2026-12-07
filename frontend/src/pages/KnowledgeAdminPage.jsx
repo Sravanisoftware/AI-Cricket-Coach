@@ -57,8 +57,8 @@ export default function KnowledgeAdminPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Coaching Knowledge Base (RAG)</h1>
           <p className="text-sm text-slate-400">
-            Curated and uploaded cricket coaching documents indexed in ChromaDB using BGE
-            embeddings.
+            Curated and uploaded cricket coaching documents indexed in PostgreSQL pgvector using
+            Gemini Embeddings.
           </p>
         </div>
         {canManage && (
@@ -123,7 +123,7 @@ export default function KnowledgeAdminPage() {
               />
               <Button type="submit" loading={uploadMutation.isPending} disabled={!file}>
                 <Upload className="h-4 w-4" />
-                Ingest into ChromaDB
+                Ingest into Knowledge Base
               </Button>
             </div>
           </form>

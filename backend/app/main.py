@@ -11,7 +11,6 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, request_id_ctx, setup_logging
 from app.core.rate_limit import limiter
 from app.db.init_db import run_startup_seeding
-from app.rag.embeddings import get_embedding_model
 
 settings = get_settings()
 setup_logging(settings.LOG_LEVEL)
@@ -25,13 +24,6 @@ async def lifespan(_: FastAPI):
         extra={"extra_data": {"environment": settings.ENVIRONMENT, "model": settings.GEMINI_MODEL}},
     )
     if settings.ENVIRONMENT != "test":
-        try:
-            get_embedding_model()
-        except Exception as exc:
-            logger.warning(
-                "Could not pre-warm embedding model at startup",
-                extra={"extra_data": {"error": str(exc)}},
-            )
         try:
             await run_startup_seeding()
         except Exception as exc:

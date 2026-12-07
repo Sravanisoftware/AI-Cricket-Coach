@@ -1,8 +1,7 @@
 import pytest
 from httpx import AsyncClient
 
-from app.rag import retriever as rag_retriever
-from app.rag import vector_store as rag_vector_store
+from app.rag import embeddings as embeddings_module
 from tests.unit.test_rag_pipeline import DeterministicTestEmbeddings
 
 
@@ -157,28 +156,13 @@ async def test_starter_quizzes_and_scoring(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_rbac_knowledge_ingestion_and_chat_lifecycle(
-    client: AsyncClient, monkeypatch, tmp_path
+    client: AsyncClient, db_session, monkeypatch
 ) -> None:
-    import chromadb
-    from chromadb.config import Settings as ChromaSettings
-    from langchain_chroma import Chroma
+    from app.rag.retriever import retrieve_coaching_context
 
-    test_client = chromadb.PersistentClient(
-        path=str(tmp_path / "chroma_int"),
-        settings=ChromaSettings(anonymized_telemetry=False),
-    )
-    test_store = Chroma(
-        client=test_client,
-        collection_name="test_coaching_kb",
-        embedding_function=DeterministicTestEmbeddings(),
-        collection_metadata={"hnsw:space": "cosine"},
-    )
-    monkeypatch.setattr(rag_vector_store, "get_vector_store", lambda: test_store)
     monkeypatch.setattr(
-        "app.rag.ingestion.get_vector_store",
-        lambda: test_store,
+        embeddings_module, "get_embedding_model", lambda: DeterministicTestEmbeddings()
     )
-    monkeypatch.setattr(rag_retriever, "get_vector_store", lambda: test_store)
 
     player = await _register_user(client, email="p1@cricketclub.com", role="player")
     p_headers = {"Authorization": f"Bearer {player['tokens']['access_token']}"}
@@ -187,7 +171,7 @@ async def test_rbac_knowledge_ingestion_and_chat_lifecycle(
     forbidden = await client.post("/api/v1/knowledge/seed", headers=p_headers)
     assert forbidden.status_code == 403
 
-    # Coach can upload a coaching document into ChromaDB + DB
+    # Coach can upload a coaching document into pgvector/knowledge_chunks + knowledge_documents
     coach = await _register_user(client, email="coach1@cricketclub.com", role="coach")
     c_headers = {"Authorization": f"Bearer {coach['tokens']['access_token']}"}
 
@@ -198,7 +182,7 @@ async def test_rbac_knowledge_ingestion_and_chat_lifecycle(
         files={
             "file": (
                 "swing_drill.md",
-                b"# Swing Batting Drill\nKeep your head still over the front knee against swing.",
+                b"# Swing Batting Drill\nKeep your batting stance balanced and head still against swing.",
                 "text/markdown",
             )
         },
@@ -208,12 +192,17 @@ async def test_rbac_knowledge_ingestion_and_chat_lifecycle(
     assert doc["status"] == "indexed"
     assert doc["chunk_count"] >= 1
 
-    # Verify retrieval returns the indexed chunk
-    context_text, citations = rag_retriever.retrieve_coaching_context(
-        "batting head still swing", category="batting"
+    # Verify retrieval returns the indexed chunk from DB
+    context_text, citations = await retrieve_coaching_context(
+        db_session, "batting stance swing", category="batting"
     )
     assert "Swing Batting Drill" in context_text
     assert len(citations) >= 1
+
+    # Readiness check reports healthy database and vector store
+    ready_resp = await client.get("/api/v1/health/ready")
+    assert ready_resp.status_code == 200
+    assert "ok (" in ready_resp.json()["vector_store"]
 
     # Chat session CRUD & real Gemini error handling when key is absent
     created = await client.post(

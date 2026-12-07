@@ -1,12 +1,15 @@
 import hashlib
 from pathlib import Path
+from uuid import UUID
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
-from app.rag.vector_store import get_vector_store
+from app.rag.embeddings import embed_document_chunks
+from app.rag.vector_store import upsert_document_chunks
 
 logger = get_logger(__name__)
 
@@ -73,15 +76,22 @@ def chunk_coaching_text(
     return documents
 
 
-def index_document_chunks(chunks: list[Document], document_id: str) -> int:
-    """Embed and upsert document chunks into ChromaDB."""
+async def index_document_chunks(
+    session: AsyncSession, chunks: list[Document], document_id: UUID
+) -> int:
+    """Embed document chunks with Gemini and upsert into PostgreSQL pgvector."""
     if not chunks:
         return 0
-    vector_store = get_vector_store()
-    ids = [f"{document_id}_chunk_{c.metadata['chunk_index']}" for c in chunks]
-    vector_store.add_documents(documents=chunks, ids=ids)
-    logger.info(
-        "Indexed document chunks into ChromaDB",
-        extra={"extra_data": {"document_id": document_id, "chunks": len(chunks)}},
+    texts = [chunk.page_content for chunk in chunks]
+    embeddings = await embed_document_chunks(texts)
+    count = await upsert_document_chunks(
+        session,
+        document_id=document_id,
+        chunks=chunks,
+        embeddings=embeddings,
     )
-    return len(chunks)
+    logger.info(
+        "Indexed document chunks into pgvector",
+        extra={"extra_data": {"document_id": str(document_id), "chunks": count}},
+    )
+    return count

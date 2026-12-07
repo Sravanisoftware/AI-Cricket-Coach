@@ -1,33 +1,43 @@
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.rag.vector_store import get_vector_store
+from app.rag.embeddings import embed_query_text
+from app.rag.vector_store import search_similar_chunks
 
 logger = get_logger(__name__)
 
 
-def retrieve_coaching_context(
+async def retrieve_coaching_context(
+    session: AsyncSession,
     query: str,
     *,
     category: str | None = None,
     top_k: int | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """
-    Retrieve relevant cricket coaching passages from ChromaDB.
+    Retrieve relevant cricket coaching passages from pgvector.
     Uses category filter when specified and falls back to unfiltered search if results are sparse.
     """
     settings = get_settings()
     k = top_k or settings.RAG_TOP_K
-    vector_store = get_vector_store()
+
+    try:
+        query_embedding = await embed_query_text(query)
+    except Exception as exc:
+        logger.warning(
+            "Query embedding failed; returning empty RAG context",
+            extra={"extra_data": {"error": str(exc)}},
+        )
+        return "", []
 
     results = []
     if category and category != "general":
         try:
-            results = vector_store.similarity_search_with_relevance_scores(
-                query=query,
-                k=k,
-                filter={"category": category},
+            results = await search_similar_chunks(
+                session, query_embedding, k=k, category=category
             )
         except Exception as exc:
             logger.warning(
@@ -37,15 +47,14 @@ def retrieve_coaching_context(
 
     if len(results) < 2:
         try:
-            unfiltered = vector_store.similarity_search_with_relevance_scores(query=query, k=k)
-            seen_keys = {
-                (doc.metadata.get("document_id"), doc.metadata.get("chunk_index"))
-                for doc, _ in results
-            }
-            for doc, score in unfiltered:
-                key = (doc.metadata.get("document_id"), doc.metadata.get("chunk_index"))
+            unfiltered = await search_similar_chunks(
+                session, query_embedding, k=k, category=None
+            )
+            seen_keys = {(chunk.document_id, chunk.chunk_index) for chunk, _ in results}
+            for chunk, score in unfiltered:
+                key = (chunk.document_id, chunk.chunk_index)
                 if key not in seen_keys:
-                    results.append((doc, score))
+                    results.append((chunk, score))
                     seen_keys.add(key)
         except Exception as exc:
             logger.error(
@@ -54,10 +63,9 @@ def retrieve_coaching_context(
             )
             return "", []
 
-    # Filter out low-confidence matches while preserving top hits if borderline
     filtered = [
-        (doc, score)
-        for doc, score in sorted(results, key=lambda item: item[1], reverse=True)
+        (chunk, score)
+        for chunk, score in sorted(results, key=lambda item: item[1], reverse=True)
         if score >= settings.RAG_SCORE_THRESHOLD
     ][:k]
 
@@ -66,23 +74,18 @@ def retrieve_coaching_context(
 
     context_blocks: list[str] = []
     citations: list[dict[str, Any]] = []
-    for idx, (doc, score) in enumerate(filtered, start=1):
-        meta = doc.metadata or {}
-        title = str(meta.get("title", "Coaching Manual"))
-        doc_category = str(meta.get("category", "general"))
-        skill_level = str(meta.get("skill_level", "all"))
-        doc_id = str(meta.get("document_id", ""))
-        excerpt = doc.page_content.strip()
-
+    for idx, (chunk, score) in enumerate(filtered, start=1):
+        excerpt = chunk.content.strip()
         context_blocks.append(
-            f"[Source {idx}] Title: {title} | Category: {doc_category} | Relevance: {score:.2f}\n{excerpt}"
+            f"[Source {idx}] Title: {chunk.title} | Category: {chunk.category} | "
+            f"Relevance: {score:.2f}\n{excerpt}"
         )
         citations.append(
             {
-                "document_id": doc_id or None,
-                "title": title,
-                "category": doc_category,
-                "skill_level": skill_level,
+                "document_id": str(chunk.document_id),
+                "title": chunk.title,
+                "category": chunk.category,
+                "skill_level": chunk.skill_level,
                 "excerpt": excerpt[:280] + ("..." if len(excerpt) > 280 else ""),
                 "score": round(float(score), 3),
             }

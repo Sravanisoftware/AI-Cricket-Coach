@@ -1,78 +1,106 @@
-from functools import lru_cache
-from pathlib import Path
+import math
+from uuid import UUID
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
-from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.rag.embeddings import get_embedding_model
+from app.models.knowledge_chunk import KnowledgeChunk
 
 logger = get_logger(__name__)
 
 
-@lru_cache(maxsize=1)
-def get_chroma_client() -> chromadb.ClientAPI:
-    """Create and cache the ChromaDB client (persistent local or HTTP server)."""
-    settings = get_settings()
-    chroma_settings = ChromaSettings(anonymized_telemetry=False)
+def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
+    dot = sum(a * b for a, b in zip(vec_a, vec_b, strict=False))
+    norm_a = math.sqrt(sum(a * a for a in vec_a))
+    norm_b = math.sqrt(sum(b * b for b in vec_b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return dot / (norm_a * norm_b)
 
-    if settings.CHROMA_MODE == "http":
-        logger.info(
-            "Connecting to ChromaDB HTTP server",
-            extra={"extra_data": {"host": settings.CHROMA_HOST, "port": settings.CHROMA_PORT}},
+
+def _dialect_name(session: AsyncSession) -> str:
+    bind = session.get_bind()
+    return bind.dialect.name if bind is not None else "sqlite"
+
+
+async def upsert_document_chunks(
+    session: AsyncSession,
+    *,
+    document_id: UUID,
+    chunks: list[Document],
+    embeddings: list[list[float]],
+) -> int:
+    """Replace all chunks for document_id in knowledge_chunks with fresh embeddings."""
+    await session.execute(delete(KnowledgeChunk).where(KnowledgeChunk.document_id == document_id))
+
+    for doc, vector in zip(chunks, embeddings, strict=True):
+        meta = doc.metadata or {}
+        session.add(
+            KnowledgeChunk(
+                document_id=document_id,
+                chunk_index=int(meta["chunk_index"]),
+                content=doc.page_content,
+                title=str(meta.get("title", "Coaching Manual"))[:200],
+                category=str(meta.get("category", "general"))[:50],
+                skill_level=str(meta.get("skill_level", "all"))[:30],
+                file_name=str(meta.get("file_name", "document.txt"))[:255],
+                embedding=vector,
+            )
         )
-        return chromadb.HttpClient(
-            host=settings.CHROMA_HOST,
-            port=settings.CHROMA_PORT,
-            settings=chroma_settings,
-        )
 
-    persist_dir = Path(settings.CHROMA_PERSIST_DIR).resolve()
-    persist_dir.mkdir(parents=True, exist_ok=True)
-    logger.info(
-        "Initializing persistent local ChromaDB",
-        extra={"extra_data": {"persist_dir": str(persist_dir)}},
-    )
-    return chromadb.PersistentClient(path=str(persist_dir), settings=chroma_settings)
+    await session.commit()
+    return len(chunks)
 
 
-def get_vector_store() -> Chroma:
-    """Return the LangChain Chroma vector store bound to our coaching collection."""
-    settings = get_settings()
-    return Chroma(
-        client=get_chroma_client(),
-        collection_name=settings.CHROMA_COLLECTION_NAME,
-        embedding_function=get_embedding_model(),
-        collection_metadata={"hnsw:space": "cosine"},
-    )
-
-
-def delete_document_vectors(document_id: str) -> None:
+async def delete_document_vectors(session: AsyncSession, document_id: UUID) -> None:
     """Remove all vector chunks belonging to a specific knowledge document."""
-    client = get_chroma_client()
-    settings = get_settings()
-    try:
-        collection = client.get_collection(settings.CHROMA_COLLECTION_NAME)
-        collection.delete(where={"document_id": document_id})
-    except Exception as exc:
-        logger.warning(
-            "Could not delete vectors for document",
-            extra={"extra_data": {"document_id": document_id, "error": str(exc)}},
-        )
+    await session.execute(delete(KnowledgeChunk).where(KnowledgeChunk.document_id == document_id))
+    await session.commit()
 
 
-def check_vector_store_health() -> tuple[bool, int]:
-    """Verify ChromaDB connectivity and return (is_healthy, chunk_count)."""
+async def search_similar_chunks(
+    session: AsyncSession,
+    query_embedding: list[float],
+    *,
+    k: int = 5,
+    category: str | None = None,
+) -> list[tuple[KnowledgeChunk, float]]:
+    """
+    Search knowledge_chunks using cosine similarity.
+    Uses pgvector <=> cosine distance on PostgreSQL and Python cosine similarity on SQLite.
+    """
+    if _dialect_name(session) == "postgresql":
+        distance_expr = KnowledgeChunk.embedding.cosine_distance(query_embedding)
+        stmt = select(KnowledgeChunk, (1.0 - distance_expr).label("similarity"))
+        if category and category != "general":
+            stmt = stmt.where(KnowledgeChunk.category == category)
+        stmt = stmt.order_by(distance_expr.asc()).limit(k)
+        rows = (await session.execute(stmt)).all()
+        return [(chunk, float(score)) for chunk, score in rows]
+
+    # SQLite fallback for offline automated tests
+    stmt = select(KnowledgeChunk)
+    if category and category != "general":
+        stmt = stmt.where(KnowledgeChunk.category == category)
+    chunks = (await session.execute(stmt)).scalars().all()
+    scored = [(chunk, _cosine_similarity(query_embedding, chunk.embedding)) for chunk in chunks]
+    scored.sort(key=lambda item: item[1], reverse=True)
+    return scored[:k]
+
+
+async def check_vector_store_health(session: AsyncSession) -> tuple[bool, int]:
+    """Verify pgvector availability (on PostgreSQL) and return (is_healthy, chunk_count)."""
     try:
-        client = get_chroma_client()
-        settings = get_settings()
-        collection = client.get_or_create_collection(
-            name=settings.CHROMA_COLLECTION_NAME,
-            metadata={"hnsw:space": "cosine"},
-        )
-        return True, collection.count()
+        if _dialect_name(session) == "postgresql":
+            ext = await session.execute(
+                text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+            )
+            if ext.scalar_one_or_none() is None:
+                return False, 0
+        count_res = await session.execute(select(func.count(KnowledgeChunk.id)))
+        return True, int(count_res.scalar_one() or 0)
     except Exception as exc:
-        logger.error("ChromaDB health check failed", extra={"extra_data": {"error": str(exc)}})
+        logger.error("Vector store health check failed", extra={"extra_data": {"error": str(exc)}})
         return False, 0

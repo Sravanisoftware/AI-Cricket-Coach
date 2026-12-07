@@ -43,7 +43,8 @@ class QuizService:
         self.engine = GeminiCoachEngine()
 
     async def generate_quiz(self, user_id: UUID, payload: QuizGenerateRequest) -> QuizResponse:
-        retrieved_context, _ = retrieve_coaching_context(
+        retrieved_context, _ = await retrieve_coaching_context(
+            self.repo.session,
             f"cricket {payload.category} coaching concepts rules and drills",
             category=payload.category,
             top_k=5,
