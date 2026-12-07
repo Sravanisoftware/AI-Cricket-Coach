@@ -2,23 +2,48 @@
 
 A full-stack, production-structured Generative AI and Retrieval-Augmented Generation (RAG) coaching platform for cricketers and coaches.
 
+## Live Demo
+
+**Live Application:** [AI Cricket Coach](https://ai-cricket-coach.pages.dev)
+
+| Resource | Link |
+|---|---|
+| Live Frontend | [ai-cricket-coach.pages.dev](https://ai-cricket-coach.pages.dev) |
+| Backend API | [ai-cricket-coach-api.onrender.com](https://ai-cricket-coach-api.onrender.com) |
+| API Documentation | [Swagger UI](https://ai-cricket-coach-api.onrender.com/docs) |
+| GitHub Repository | [AI-Cricket-Coach](https://github.com/Sravanisoftware/AI-Cricket-Coach) |
+
+### Deployment Architecture
+
+- **Frontend:** Cloudflare Pages
+- **Backend:** Render (FastAPI)
+- **Database:** Neon PostgreSQL with pgvector
+- **AI & Embeddings:** Google Gemini API
+- **Containerization:** Docker
+
+*Note: The free Render backend may take approximately 50 seconds or more to wake up after inactivity.*
+
+---
+
 ## Tech Stack
-- **Frontend**: React.js (`.jsx`), Vite, Tailwind CSS, TanStack Query, React Router
-- **Backend**: Python FastAPI, Pydantic v2, SQLAlchemy 2.0 (Async), Alembic
-- **LLM & RAG**: Google Gemini API (`gemini-3.5-flash-lite` + `gemini-3.5-flash` fallback), LangChain, Gemini Embeddings (`models/gemini-embedding-001`, 768 dims)
-- **Database & Vector Store**: PostgreSQL 16 + `pgvector` (HNSW cosine index)
-- **Local Containerization**: Docker & Docker Compose
+
+- **Frontend:** React.js (.jsx), Vite, Tailwind CSS, TanStack Query, React Router
+- **Backend:** Python FastAPI, Pydantic v2, SQLAlchemy 2.0 (Async), Alembic
+- **LLM & RAG:** Google Gemini API (gemini-3.5-flash-lite + gemini-3.5-flash fallback), LangChain, Gemini Embeddings (models/gemini-embedding-001, 768 dimensions)
+- **Database & Vector Store:** PostgreSQL 16 + pgvector (HNSW cosine index)
+- **Local Containerization:** Docker & Docker Compose
 
 ---
 
 ## Core Features
-- **Secure Authentication & RBAC**: Argon2 password hashing, JWT access/refresh tokens, `player`, `coach`, and `admin` roles.
-- **Player Profile**: Role, batting/bowling styles, experience level, injury notes, and coaching goals injected into every AI prompt.
-- **RAG-Powered AI Coach Chat**: Real-time Server-Sent Events (SSE) streaming responses grounded in curated cricket coaching guides stored in `pgvector`, with collapsible source citations, relevance scores, exponential-backoff retries, and verified model fallback.
-- **Personalized Training Plans**: Structured weekly drill schedules generated via Gemini structured output, with completion tracking and player feedback.
-- **Performance Tracking**: Log net sessions, matches, and fitness workouts with automatic batting strike rate, bowling economy, RPE, and dismissal summaries.
-- **Cricket Coaching Quizzes**: Curated starter quizzes plus Gemini + RAG quiz generation with instant scoring and source-backed explanations.
-- **Knowledge Base Management**: Automatic startup seeding of 7 curated cricket coaching guides (`33` chunks) + coach/admin upload (`.md`, `.txt`, `.pdf`) with SHA-256 deduplication and `pgvector` indexing.
+
+- **Secure Authentication & RBAC:** Argon2 password hashing, JWT access/refresh tokens, player, coach, and admin roles.
+- **Player Profile:** Role, batting/bowling styles, experience level, injury notes, and coaching goals injected into every AI prompt.
+- **RAG-Powered AI Coach Chat:** Real-time Server-Sent Events (SSE) streaming responses grounded in curated cricket coaching guides stored in pgvector, with collapsible source citations, relevance scores, exponential-backoff retries, and verified model fallback.
+- **Personalized Training Plans:** Structured weekly drill schedules generated via Gemini structured output, with completion tracking and player feedback.
+- **Performance Tracking:** Log net sessions, matches, and fitness workouts with automatic batting strike rate, bowling economy, RPE, and dismissal summaries.
+- **Cricket Coaching Quizzes:** Curated starter quizzes plus Gemini + RAG quiz generation with instant scoring and source-backed explanations.
+- **Knowledge Base Management:** Automatic startup seeding of 7 curated cricket coaching guides (33 chunks) plus coach/admin uploads (.md, .txt, .pdf) with SHA-256 deduplication and pgvector indexing.
 
 ---
 
